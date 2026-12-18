@@ -19,6 +19,19 @@ fi
 ok "$PROVIDER"
 
 say "Deploy role $DEPLOY_ROLE (only $GITHUB_REPO may use it)"
+# The token's subject names the repository as repo:OWNER/REPO:... (older format), or with GitHub's
+# permanent IDs as repo:OWNER@OWNER_ID/REPO@REPO_ID:... Accept both, pinned to this repository's IDs:
+# a repository created later under the same name has other IDs.
+owner=${GITHUB_REPO%%/*} repo=${GITHUB_REPO#*/}
+ids=$(curl -fsS "https://api.github.com/repos/$GITHUB_REPO" | jq -r '"\(.owner.id) \(.id)"') || ids=""
+read -r owner_id repo_id <<< "$ids"
+if [[ $owner_id =~ ^[0-9]+$ && $repo_id =~ ^[0-9]+$ ]]; then
+  subs="\"repo:$GITHUB_REPO:*\", \"repo:$owner@$owner_id/$repo@$repo_id:*\""
+  ok "repository IDs from GitHub: $owner@$owner_id / $repo@$repo_id"
+else
+  warn "could not read the repository IDs from GitHub: accepting repo:$owner@*/$repo@*:*"
+  subs="\"repo:$GITHUB_REPO:*\", \"repo:$owner@*/$repo@*:*\""
+fi
 trust=$(cat <<EOF
 {
   "Version": "2012-10-17",
@@ -28,7 +41,7 @@ trust=$(cat <<EOF
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com"},
-      "StringLike": {"token.actions.githubusercontent.com:sub": "repo:$GITHUB_REPO:*"}
+      "StringLike": {"token.actions.githubusercontent.com:sub": [$subs]}
     }
   }]
 }
