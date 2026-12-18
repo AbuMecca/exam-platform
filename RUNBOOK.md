@@ -293,7 +293,7 @@ other 350 days; cloud OPEX follows the calendar.
 | A script says `X is not set` | Run the earlier scripts first; IDs are kept in `aws/state.env` |
 | ECS tasks keep stopping | ECS → task → Stopped reason; CloudWatch `/ecs/exam`. Usually the DB secret or the image |
 | `05-app.sh` waits forever | Target group health: `/api/health` must return 200; check the backend logs |
-| Deploy job: `Not authorized to perform sts:AssumeRoleWithWebIdentity` | `GITHUB_REPO` in `config.env` must match `owner/name` exactly; re-run `06-github-oidc.sh` |
+| Deploy job: `Not authorized to perform sts:AssumeRoleWithWebIdentity` | `GITHUB_REPO` in `config.env` must match `owner/name` exactly; re-run `06-github-oidc.sh`. CloudTrail (`AssumeRoleWithWebIdentity` events, `userIdentity.userName`) shows the subject GitHub sent |
 | Smoke test via Cloudflare gets 403 in CI | Bot Fight Mode challenges GitHub's runners: use the ALB as `SMOKE_URL` with `ORIGIN_SECRET` (Phase 4.1 step 6) |
 | Cloudflare error 525/526 | SSL mode must be Full (strict) and `09-origin-lock.sh` must have run |
 | Cleanup: VPC not deleted | Network interfaces still releasing; run `99-cleanup.sh` again in 5 minutes |
