@@ -6,6 +6,13 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
+# config.env may hold only NAME=value lines and comments. A command pasted into it (for example
+# ./aws/01-iam.sh) would run every time a script loads it, and loop until the shell runs out of processes.
+if bad=$(grep -nvE '^[[:space:]]*(#.*)?$|^[A-Z_]+=' "$HERE/config.env"); then
+  printf '\033[31mERROR\033[0m aws/config.env must contain only NAME=value lines; remove these lines:\n%s\n' "$bad" >&2
+  printf 'Or start again from the original: git checkout aws/config.env\n' >&2
+  exit 1
+fi
 # shellcheck source=aws/config.env
 source "$HERE/config.env"
 
