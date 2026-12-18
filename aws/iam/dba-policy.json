@@ -1,0 +1,43 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SeeDatabasesAndServers",
+      "Effect": "Allow",
+      "Action": ["rds:Describe*", "rds:ListTagsForResource", "ec2:Describe*", "cloudwatch:GetMetricData", "cloudwatch:ListMetrics"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "OperateOnlyTheExamDatabase",
+      "Effect": "Allow",
+      "Action": [
+        "rds:RebootDBInstance", "rds:StartDBInstance", "rds:StopDBInstance",
+        "rds:CreateDBSnapshot", "rds:ModifyDBInstance"
+      ],
+      "Resource": [
+        "arn:aws:rds:__REGION__:__ACCOUNT__:db:__PREFIX__-db",
+        "arn:aws:rds:__REGION__:__ACCOUNT__:snapshot:__PREFIX__-*"
+      ]
+    },
+    {
+      "Sid": "ReadTheDatabasePassword",
+      "Effect": "Allow",
+      "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+      "Resource": "arn:aws:secretsmanager:__REGION__:__ACCOUNT__:secret:__PREFIX__/db-*"
+    },
+    {
+      "Sid": "StartStopOnlyTheJumpServer",
+      "Effect": "Allow",
+      "Action": ["ec2:StartInstances", "ec2:StopInstances", "ec2:RebootInstances"],
+      "Resource": "arn:aws:ec2:__REGION__:__ACCOUNT__:instance/*",
+      "Condition": {"StringEquals": {"ec2:ResourceTag/Role": "jump"}}
+    },
+    {
+      "Sid": "ConnectOnlyToTheJumpServer",
+      "Effect": "Allow",
+      "Action": ["ec2-instance-connect:SendSSHPublicKey"],
+      "Resource": "arn:aws:ec2:__REGION__:__ACCOUNT__:instance/*",
+      "Condition": {"StringEquals": {"ec2:ResourceTag/Role": "jump", "ec2:osuser": "ec2-user"}}
+    }
+  ]
+}

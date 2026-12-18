@@ -1,0 +1,48 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SignInToEcr",
+      "Effect": "Allow",
+      "Action": ["ecr:GetAuthorizationToken", "ecr:DescribeRepositories"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "PushAndPullOnlyTheFrontendImage",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:CompleteLayerUpload",
+        "ecr:DescribeImages", "ecr:GetDownloadUrlForLayer", "ecr:InitiateLayerUpload",
+        "ecr:ListImages", "ecr:PutImage", "ecr:UploadLayerPart"
+      ],
+      "Resource": "arn:aws:ecr:__REGION__:__ACCOUNT__:repository/__PREFIX__/frontend"
+    },
+    {
+      "Sid": "ExamAssetsBucket",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": "arn:aws:s3:::__PREFIX__-assets-__ACCOUNT__"
+    },
+    {
+      "Sid": "ExamAssetsObjects",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::__PREFIX__-assets-__ACCOUNT__/*"
+    },
+    {
+      "Sid": "SeeTheRunningApp",
+      "Effect": "Allow",
+      "Action": ["ecs:Describe*", "ecs:List*", "elasticloadbalancing:Describe*", "logs:DescribeLogGroups"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadOnlyFrontendLogs",
+      "Effect": "Allow",
+      "Action": ["logs:DescribeLogStreams", "logs:GetLogEvents", "logs:FilterLogEvents"],
+      "Resource": [
+        "arn:aws:logs:__REGION__:__ACCOUNT__:log-group:/ecs/__PREFIX__",
+        "arn:aws:logs:__REGION__:__ACCOUNT__:log-group:/ecs/__PREFIX__:log-stream:frontend/*"
+      ]
+    }
+  ]
+}

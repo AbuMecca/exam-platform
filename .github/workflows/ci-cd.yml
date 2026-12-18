@@ -1,0 +1,189 @@
+# CI/CD for the exam platform.
+#
+#   push to any branch, or a PR to main  -> test
+#   push to main, or a PR merged to main -> test, then deploy to AWS ECS, then smoke-test the live site
+#
+# Repository settings (Settings -> Secrets and variables -> Actions):
+#   Variables: AWS_REGION, PREFIX, AWS_DEPLOY_ROLE_ARN, SMOKE_URL   (aws/06-github-oidc.sh prints them)
+#   Secrets:   ORIGIN_SECRET (only after the Cloudflare origin lock is on)
+# Only if your account cannot create the OIDC role: variable USE_ACCESS_KEYS=true and
+# secrets AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY for a user with aws/iam/deploy-policy.json.
+name: CI/CD
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # lets the deploy job sign in to AWS with OIDC: no AWS keys stored in GitHub
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+  PREFIX: ${{ vars.PREFIX || 'exam' }}
+  # A merged PR is built from its merge commit on main; everything else from the pushed commit.
+  COMMIT: ${{ github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || github.sha }}
+
+jobs:
+  test:
+    # A PR closed without merging needs nothing.
+    if: github.event.action != 'closed' || github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: exam
+          POSTGRES_PASSWORD: exam
+          POSTGRES_DB: exam
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U exam"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install test tools
+        run: pip install -r backend/requirements-dev.txt
+
+      - name: Unit + smoke tests (pytest)
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://exam:exam@localhost:5432/exam
+        run: pytest -v
+
+      - name: End-to-end smoke test (whole stack in Docker Compose)
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait
+          bash scripts/smoke.sh http://localhost:8080
+
+      - name: Container logs (only when something failed)
+        if: failure()
+        run: docker compose logs --tail 80
+
+  deploy:
+    needs: test
+    # Skipped (not failed) until AWS is set up: AWS_DEPLOY_ROLE_ARN, or USE_ACCESS_KEYS=true as a fallback.
+    if: >-
+      (vars.AWS_DEPLOY_ROLE_ARN != '' || vars.USE_ACCESS_KEYS == 'true') && (
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'pull_request' && github.event.pull_request.merged) ||
+        github.event_name == 'workflow_dispatch'
+      )
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production # a merge fires both "push" and "PR closed": deploy one at a time
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - name: Image tag = short commit
+        id: tag
+        run: echo "tag=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Sign in to AWS (OIDC role, no stored keys)
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sign in to AWS (access keys from GitHub Secrets, fallback)
+        if: vars.AWS_DEPLOY_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Skip if this commit is already live
+        id: live
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          current=$(aws ecs describe-services --cluster "$PREFIX-cluster" --services "$PREFIX-app" \
+            --query 'services[0].taskDefinition' --output text)
+          image=$(aws ecs describe-task-definition --task-definition "$current" \
+            --query "taskDefinition.containerDefinitions[?name=='backend'].image | [0]" --output text)
+          echo "Live image: $image"
+          if [[ "$image" == *":$TAG" ]]; then echo "live=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Log in to ECR
+        if: steps.live.outputs.live != 'true'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push images
+        if: steps.live.outputs.live != 'true'
+        id: images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          for repo in backend frontend; do
+            image="$REGISTRY/$PREFIX/$repo:$TAG"
+            # Tags are immutable in ECR: an image pushed by an earlier run of this commit is reused.
+            if aws ecr describe-images --repository-name "$PREFIX/$repo" --image-ids "imageTag=$TAG" >/dev/null 2>&1; then
+              echo "$image already in ECR"
+            else
+              docker build -t "$image" --build-arg "APP_VERSION=$TAG" "$repo"
+              docker push "$image"
+            fi
+            echo "$repo=$image" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Download the current task definition
+        if: steps.live.outputs.live != 'true'
+        run: |
+          aws ecs describe-task-definition --task-definition "$PREFIX-app" \
+            --query taskDefinition > taskdef.json
+
+      - name: Put the new backend image in the task definition
+        if: steps.live.outputs.live != 'true'
+        id: render-backend
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: taskdef.json
+          container-name: backend
+          image: ${{ steps.images.outputs.backend }}
+
+      - name: Put the new frontend image in the task definition
+        if: steps.live.outputs.live != 'true'
+        id: render-frontend
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: ${{ steps.render-backend.outputs.task-definition }}
+          container-name: frontend
+          image: ${{ steps.images.outputs.frontend }}
+
+      - name: Deploy to ECS (rolling update, waits until healthy)
+        if: steps.live.outputs.live != 'true'
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render-frontend.outputs.task-definition }}
+          cluster: ${{ env.PREFIX }}-cluster
+          service: ${{ env.PREFIX }}-app
+          wait-for-service-stability: true
+
+      - name: Smoke test the live site
+        env:
+          SMOKE_URL: ${{ vars.SMOKE_URL }}
+          ORIGIN_SECRET: ${{ secrets.ORIGIN_SECRET }}
+          SMOKE_INSECURE: ${{ vars.SMOKE_INSECURE }}
+        run: bash scripts/smoke.sh "$SMOKE_URL" "${{ steps.tag.outputs.tag }}"

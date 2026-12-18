@@ -1,0 +1,8 @@
+.env
+*.pem
+*.key
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+aws/state.env
