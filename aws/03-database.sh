@@ -25,8 +25,16 @@ if aws rds describe-db-instances --db-instance-identifier "$DB_ID" >/dev/null 2>
   aws secretsmanager describe-secret --secret-id "$SECRET_NAME" >/dev/null 2>&1 \
     || die "$DB_ID exists but the secret $SECRET_NAME does not: delete the database (99-cleanup.sh) and run this again"
 else
-  # Letters and digits only, so it is safe inside a URL.
+  # Letters and digits only, so it is safe inside a URL. The password goes into Secrets Manager before the
+  # database exists, so nothing is lost if CloudShell disconnects during the wait below; the host is filled in after.
   DB_PASSWORD=$(openssl rand -hex 20)
+  url="postgresql://exam:$DB_PASSWORD@PENDING:5432/exam?sslmode=require"
+  if aws secretsmanager describe-secret --secret-id "$SECRET_NAME" >/dev/null 2>&1; then
+    aws secretsmanager put-secret-value --secret-id "$SECRET_NAME" --secret-string "$url" >/dev/null
+  else
+    aws secretsmanager create-secret --name "$SECRET_NAME" --secret-string "$url" \
+      --description "Exam database connection string (DATABASE_URL)" --tags "Key=Project,Value=$PREFIX" >/dev/null
+  fi
   aws rds create-db-instance \
     --db-instance-identifier "$DB_ID" \
     --engine postgres \
@@ -43,20 +51,17 @@ else
     --no-deletion-protection \
     --enable-cloudwatch-logs-exports postgresql \
     --tags "Key=Project,Value=$PREFIX" "Key=Role,Value=db" >/dev/null
-  ok "creating (takes 5-10 minutes)..."
-  aws rds wait db-instance-available --db-instance-identifier "$DB_ID"
-  DB_HOST=$(aws rds describe-db-instances --db-instance-identifier "$DB_ID" \
-    --query 'DBInstances[0].Endpoint.Address' --output text)
-  url="postgresql://exam:$DB_PASSWORD@$DB_HOST:5432/exam?sslmode=require"
-  if aws secretsmanager describe-secret --secret-id "$SECRET_NAME" >/dev/null 2>&1; then
-    aws secretsmanager put-secret-value --secret-id "$SECRET_NAME" --secret-string "$url" >/dev/null
-  else
-    aws secretsmanager create-secret --name "$SECRET_NAME" --secret-string "$url" \
-      --description "Exam database connection string (DATABASE_URL)" --tags "Key=Project,Value=$PREFIX" >/dev/null
-  fi
   unset DB_PASSWORD url
+  ok "creating..."
 fi
+ok "waiting until it is available (5-10 minutes; if CloudShell disconnects, run this script again)"
+aws rds wait db-instance-available --db-instance-identifier "$DB_ID"
 save DB_HOST "$(aws rds describe-db-instances --db-instance-identifier "$DB_ID" --query 'DBInstances[0].Endpoint.Address' --output text)"
+url=$(aws secretsmanager get-secret-value --secret-id "$SECRET_NAME" --query SecretString --output text)
+if [[ $url == *@PENDING:* ]]; then
+  aws secretsmanager put-secret-value --secret-id "$SECRET_NAME" --secret-string "${url/@PENDING:/@$DB_HOST:}" >/dev/null
+fi
+unset url
 save SECRET_ARN "$(aws secretsmanager describe-secret --secret-id "$SECRET_NAME" --query ARN --output text)"
 ok "endpoint $DB_HOST (private), connection string in Secrets Manager: $SECRET_NAME"
 
@@ -72,9 +77,10 @@ if [[ "$ENABLE_CACHE" == yes ]]; then
       --engine redis --cache-node-type cache.t3.micro --num-cache-nodes 1 \
       --cache-subnet-group-name "$PREFIX-cache-subnets" --security-group-ids "$CACHE_SG" \
       --tags "Key=Project,Value=$PREFIX" >/dev/null
-    ok "creating (takes about 10 minutes)..."
-    aws elasticache wait cache-cluster-available --cache-cluster-id "$PREFIX-cache"
+    ok "creating..."
   fi
+  ok "waiting until it is available (about 10 minutes; if CloudShell disconnects, run this script again)"
+  aws elasticache wait cache-cluster-available --cache-cluster-id "$PREFIX-cache"
   save CACHE_HOST "$(aws elasticache describe-cache-clusters --cache-cluster-id "$PREFIX-cache" \
     --show-cache-node-info --query 'CacheClusters[0].CacheNodes[0].Endpoint.Address' --output text)"
   ok "Redis at $CACHE_HOST:6379 (private)"
