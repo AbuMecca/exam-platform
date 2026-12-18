@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>National Online Examination Platform</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>National Online Examination Platform</h1>
+    <p class="sub">Ministry of Education · mock prototype for ECE4307</p>
+  </header>
+
+  <main>
+    <section id="login" class="card">
+      <h2>Sign in</h2>
+      <label for="student">Student ID</label>
+      <input id="student" placeholder="e.g. 2026-123456" maxlength="32" autocomplete="off">
+      <h2>Choose an exam</h2>
+      <div id="exams">Loading exams…</div>
+    </section>
+
+    <section id="exam" class="card hidden">
+      <div class="exam-head">
+        <h2 id="exam-title"></h2>
+        <span id="save-status" class="status">Not saved yet</span>
+      </div>
+      <p class="hint">Your answers are saved automatically every 10 seconds. If your connection drops, keep answering: nothing is lost.</p>
+      <form id="questions"></form>
+      <button id="submit" type="button">Submit exam</button>
+    </section>
+
+    <section id="result" class="card hidden">
+      <h2>Exam submitted</h2>
+      <p id="score"></p>
+      <button id="again" type="button">Back to exams</button>
+    </section>
+  </main>
+
+  <footer>Served by <code id="served-by">…</code> · version <code id="version">…</code></footer>
+  <script src="app.js"></script>
+</body>
+</html>

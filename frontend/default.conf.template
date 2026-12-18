@@ -1,0 +1,32 @@
+# nginx runs envsubst on this file at start-up: ${BACKEND_URL} becomes the
+# backend address (http://backend:8000 in Compose, http://localhost:8000 on ECS).
+server {
+    listen 80;
+    server_tokens off;
+
+    # Security headers (application security layer). Nested locations must not use
+    # add_header, or nginx drops these for them.
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: https:; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location / {
+        root  /usr/share/nginx/html;
+        index index.html;
+        # Static files can be cached by Cloudflare (the CDN role); the page itself is revalidated.
+        location ~* \.(css|js|png|jpg|svg)$ { expires 1h; }
+    }
+
+    # Shows the Cloudflare headers (proves traffic goes through the CDN/WAF).
+    location = /whoami {
+        default_type application/json;
+        return 200 '{"cf_connecting_ip":"$http_cf_connecting_ip","cf_ray":"$http_cf_ray","cf_ipcountry":"$http_cf_ipcountry","x_forwarded_for":"$http_x_forwarded_for","x_forwarded_proto":"$http_x_forwarded_proto"}\n';
+    }
+
+    location /api/ {
+        proxy_pass ${BACKEND_URL};
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 10s;
+    }
+}

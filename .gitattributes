@@ -1,0 +1,5 @@
+# Linux line endings everywhere: CloudShell and GitHub Actions run these scripts with bash,
+# which fails on Windows CRLF line endings.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

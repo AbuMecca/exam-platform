@@ -1,0 +1,41 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WatchEverything",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:Describe*", "ecs:List*", "elasticloadbalancing:Describe*", "rds:Describe*", "ec2:Describe*",
+        "cloudwatch:*", "logs:Describe*", "logs:Get*", "logs:FilterLogEvents", "logs:StartQuery", "logs:GetQueryResults",
+        "application-autoscaling:Describe*", "sns:ListTopics", "sns:ListSubscriptionsByTopic",
+        "budgets:ViewBudget", "ce:GetCostAndUsage"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "PreWarmCapacityBeforeExams",
+      "Effect": "Allow",
+      "Action": ["ecs:UpdateService"],
+      "Resource": "arn:aws:ecs:__REGION__:__ACCOUNT__:service/__PREFIX__-cluster/__PREFIX__-app"
+    },
+    {
+      "Sid": "ChangeScalingSchedules",
+      "Effect": "Allow",
+      "Action": [
+        "application-autoscaling:RegisterScalableTarget", "application-autoscaling:PutScheduledAction",
+        "application-autoscaling:DeleteScheduledAction", "application-autoscaling:PutScalingPolicy"
+      ],
+      "Resource": "*",
+      "Condition": {"StringEquals": {"application-autoscaling:service-namespace": "ecs"}}
+    },
+    {
+      "Sid": "SeparationOfDutiesNoStudentDataNoDestruction",
+      "Effect": "Deny",
+      "Action": [
+        "secretsmanager:GetSecretValue", "rds:DeleteDBInstance", "rds:ModifyDBInstance",
+        "ecs:DeleteService", "ecs:DeleteCluster", "ecr:BatchDeleteImage", "ecr:DeleteRepository"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
