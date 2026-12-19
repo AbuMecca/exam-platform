@@ -28,11 +28,12 @@ expect "403" "$(curl -s -o /dev/null -w '%{http_code}' -A "sqlmap/1.8" "https://
 echo "== Zero Trust access to the admin API"
 expect "302 403" "$(code "https://$HOST/api/admin/stats")" "/api/admin without a Cloudflare Access login"
 
-echo "== Rate limiting (8 exam starts in a few seconds from one IP)"
-codes=""
-for i in $(seq 1 8); do
-  codes+="$(code -X POST -H 'Content-Type: application/json' -d "{\"student_id\":\"ratetest-$i\"}" "https://$HOST/api/exams/1/start") "
-done
+echo "== Rate limiting (12 exam starts in a few seconds from one IP)"
+# One connection for the whole burst: Cloudflare counts it on one server, so the limit shows at once.
+burst=()
+for _ in $(seq 1 12); do burst+=(-o /dev/null "https://$HOST/api/exams/1/start"); done
+codes=$(curl -s -w '%{http_code} ' --max-time 10 -A "$BROWSER_UA" -X POST -H 'Content-Type: application/json' \
+  -d '{"student_id":"ratetest"}' "${burst[@]}")
 echo "      codes: $codes"
 expect "yes" "$([[ "$codes" == *429* ]] && echo yes || echo no)" "the burst is cut off with HTTP 429"
 

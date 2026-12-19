@@ -163,7 +163,7 @@ Admin API only from Egypt, on top of Access (Managed Challenge):
 **4.3 DDoS protection and rate limiting**
 - Security → DDoS: the HTTP DDoS managed ruleset is on by default; screenshot it.
 - Security → WAF → Rate limiting rules: `Limit exam starts`, expression
-  `(http.request.method eq "POST" and starts_with(http.request.uri.path, "/api/exams/"))`,
+  `starts_with(http.request.uri.path, "/api/exams/")` (the free plan can only match on the path),
   same IP, 5 requests per 10 seconds → Block for 10 seconds.
 
 **4.4 Agent-based protection.** The guideline does not say which "agent" it means; ask your TA. Do both of these, they are quick:
